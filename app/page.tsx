@@ -536,6 +536,17 @@ export default function Home() {
                 {/* ── RESULTADOS DEL DÍA ──────────────────────────────── */}
                 <div>
                   <h3 className="text-2xl font-black mb-1 text-zinc-200">📅 Resultados del día</h3>
+                  <button
+  onClick={async () => {
+    const res = await fetch('/api/sync-results', { method: 'POST' })
+    const data = await res.json()
+    if (data.ok) { alert(`✅ Sync OK: ${data.synced} partidos actualizados`); loadMatchResults() }
+    else alert(`❌ Error: ${data.error}`)
+  }}
+  className="mb-4 bg-green-600 text-white px-5 py-2 rounded-xl font-bold text-sm hover:bg-green-700 transition"
+>
+  🔄 Sincronizar resultados ahora
+</button>
                   <p className="text-zinc-500 text-sm mb-6">Ingresa el marcador de cada partido. La tabla de posiciones se actualiza automáticamente.</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     {groups.map(group => {
