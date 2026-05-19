@@ -4,7 +4,8 @@ import { groups } from "@/lib/groups"
 import { roundOf32 } from "@/lib/matches"
 import { supabase } from "@/lib/supabase"
 
-const tabs = ["Grupos", "Especiales", "Ronda 32", "Octavos", "Cuartos", "Semis", "Final", "Ranking", "Admin"]
+const TABS_LIBRE   = ["Grupos", "Especiales", "Ronda 32", "Octavos", "Cuartos", "Semis", "Final", "Ranking", "Admin"]
+const TABS_CERRADA = ["Grupos", "Predicciones", "Ranking", "Admin"]
 
 type GroupPredictions = Record<string, string[]>
 type PredictionsData = {
@@ -27,6 +28,8 @@ export default function Home() {
   const [showIntro,    setShowIntro]     = useState(true)
   const [activeTab,    setActiveTab]     = useState("Grupos")
   const [groupsView,   setGroupsView]   = useState<"predicciones"|"clasificacion">("predicciones")
+  const [pollaCerrada,  setPollaCerrada]  = useState(false)
+  const [expandedUser,  setExpandedUser]  = useState<number | null>(null)
 
   const [username, setUsername] = useState("")
   const [company,  setCompany]  = useState("")
@@ -79,10 +82,15 @@ export default function Home() {
     setMatchResults(data || [])
   }
 
+  const checkPollaCerrada = async (user: string) => {
+    const { data } = await supabase.from("predictions").select("id").eq("username", user).maybeSingle()
+    if (data) { setPollaCerrada(true); setGroupsView("clasificacion"); setActiveTab("Ranking") }
+  }
+
   useEffect(() => {
     const u = localStorage.getItem("polla_username")
     const c = localStorage.getItem("polla_company")
-    if (u && c) { setUsername(u); setCompany(c); setRegistered(true); setShowIntro(false) }
+    if (u && c) { setUsername(u); setCompany(c); setRegistered(true); setShowIntro(false); checkPollaCerrada(u) }
     loadPredictions(); loadResults(); loadMatchResults()
   }, [])
 
@@ -144,7 +152,7 @@ export default function Home() {
 
   const cerrarSesion = () => {
     localStorage.removeItem("polla_username"); localStorage.removeItem("polla_company")
-    setUsername(""); setCompany(""); setRegistered(false); setShowIntro(true)
+    setUsername(""); setCompany(""); setRegistered(false); setShowIntro(true); setPollaCerrada(false)
   }
 
   // ── Guardar predicción ────────────────────────────────────────────────────
@@ -155,11 +163,12 @@ export default function Home() {
       predictions: { company, groups: predictions, round32Winners, round16Winners, quarterWinners, semiWinners, thirdPlaceWinner, finalWinner },
       mvp, goalkeeper: bestGoalkeeper, scorer: topScorer, champion: finalWinner,
     }
+    if (ex) { alert("Ya tienes una prediccion guardada. No se puede modificar."); return }
     let error
-    if (ex) { ;({ error } = await supabase.from("predictions").update(payload).eq("id", ex.id)) }
-    else    { ;({ error } = await supabase.from("predictions").insert({ username, ...payload, pagado: false })) }
+    ;({ error } = await supabase.from("predictions").insert({ username, ...payload, pagado: false }))
     if (error) { console.error(error); alert("Error guardando predicción"); return }
-    alert(ex ? "Predicción actualizada ✅" : "Predicción guardada 🔥")
+    setPollaCerrada(true); setGroupsView("clasificacion")
+    alert("Prediccion guardada - tu polla esta cerrada!")
     loadPredictions(); setActiveTab("Ranking")
   }
 
@@ -242,6 +251,8 @@ export default function Home() {
     </div>
   )
 
+  const currentTabs = pollaCerrada ? TABS_CERRADA : TABS_LIBRE
+
   // ─── PANTALLAS ────────────────────────────────────────────────────────────
   if (showIntro) return (
     <main className="min-h-screen relative overflow-hidden text-white flex items-center justify-center px-6">
@@ -307,8 +318,18 @@ export default function Home() {
 
         <h1 className="text-5xl font-black tracking-tight">POLLA MUNDIALISTA HV 2026</h1>
 
-        <div className="mt-8 flex gap-3 overflow-x-auto pb-3">
-          {tabs.map(tab => (
+        {pollaCerrada && (
+          <div className="mt-6 bg-green-600/20 border border-green-500/40 rounded-2xl px-6 py-4 flex items-center gap-3">
+            <span className="text-2xl">🔒</span>
+            <div>
+              <p className="font-black text-green-400">Tu polla esta cerrada</p>
+              <p className="text-zinc-400 text-sm">Ya no puedes modificar tus predicciones.</p>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-6 flex gap-3 overflow-x-auto pb-3">
+          {(pollaCerrada ? TABS_CERRADA : TABS_LIBRE).map(tab => (
             <button key={tab} onClick={() => { setActiveTab(tab); if (tab === "Ranking") loadPredictions() }}
               className={`whitespace-nowrap px-5 py-3 rounded-xl font-bold transition ${activeTab === tab ? "bg-white text-black" : "bg-zinc-900 text-zinc-400 hover:bg-zinc-800"}`}>
               {tab}
@@ -485,6 +506,53 @@ export default function Home() {
             </div>
             <div className="mt-10 flex justify-center">
               <button onClick={savePrediction} className="bg-white text-black px-8 py-4 rounded-2xl font-black text-lg hover:scale-105 transition">Guardar predicción final 🔥</button>
+            </div>
+          </div>
+        )}
+
+        {/* PREDICCIONES DE TODOS */}
+        {activeTab === "Predicciones" && (
+          <div className="mt-10 bg-zinc-900 border border-zinc-800 rounded-3xl p-8">
+            <h2 className="text-4xl font-black mb-2">Predicciones</h2>
+            <p className="text-zinc-400 mb-8 text-sm">Las predicciones de todos los participantes.</p>
+            <div className="space-y-4">
+              {savedPredictions.map((item) => (
+                <div key={item.id} className={"bg-zinc-800 rounded-2xl overflow-hidden" + (item.username === username ? " ring-2 ring-white/30" : "")}>
+                  <button onClick={() => setExpandedUser(expandedUser === item.id ? null : item.id)}
+                    className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-zinc-700/50 transition">
+                    <div className="flex items-center gap-4">
+                      <div className="w-10 h-10 bg-zinc-700 rounded-xl flex items-center justify-center font-black text-sm">{item.username.slice(0,2).toUpperCase()}</div>
+                      <div>
+                        <p className="font-black">{item.username} {item.username === username && <span className="text-xs text-zinc-400">(tu)</span>}</p>
+                        <p className="text-zinc-400 text-sm">Campeon: <span className="text-white font-bold">{item.champion || "-"}</span></p>
+                      </div>
+                    </div>
+                    <span className="text-zinc-500 text-lg">{expandedUser === item.id ? "▲" : "▼"}</span>
+                  </button>
+                  {expandedUser === item.id && (
+                    <div className="px-6 pb-6 border-t border-zinc-700">
+                      <div className="grid grid-cols-3 gap-3 mt-4 mb-3">
+                        <div className="bg-zinc-700 rounded-xl p-3 text-center"><p className="text-zinc-400 text-xs font-bold mb-1">MVP</p><p className="text-sm font-bold">{item.mvp || "-"}</p></div>
+                        <div className="bg-zinc-700 rounded-xl p-3 text-center"><p className="text-zinc-400 text-xs font-bold mb-1">ARQUERO</p><p className="text-sm font-bold">{item.goalkeeper || "-"}</p></div>
+                        <div className="bg-zinc-700 rounded-xl p-3 text-center"><p className="text-zinc-400 text-xs font-bold mb-1">GOLEADOR</p><p className="text-sm font-bold">{item.scorer || "-"}</p></div>
+                      </div>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        {groups.map(group => {
+                          const preds = item.predictions?.groups[group.id] || []
+                          return (
+                            <div key={group.id} className="bg-zinc-900 rounded-xl p-3">
+                              <p className="text-zinc-500 text-xs font-bold mb-2">GRUPO {group.id}</p>
+                              <p className="text-sm"><span className="text-yellow-400 font-bold">1 </span>{preds[0] || "-"}</p>
+                              <p className="text-sm"><span className="text-zinc-400 font-bold">2 </span>{preds[1] || "-"}</p>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {savedPredictions.length === 0 && <p className="text-zinc-400">Nadie ha llenado la polla aun.</p>}
             </div>
           </div>
         )}
